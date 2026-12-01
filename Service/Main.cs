@@ -76,7 +76,7 @@ namespace net.vieapps.Services.Books
 		{
 			var stopwatch = Stopwatch.StartNew();
 			this.Statistics.RpcEntered();
-			await this.WriteLogsAsync(requestInfo, $"Begin request ({requestInfo.Verb} {requestInfo.GetURI()})").ConfigureAwait(false);
+			this.WriteServiceLog(requestInfo, $"Begin request ({requestInfo.Verb} {requestInfo.GetURI()})");
 			using (var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this.CancellationTokenSource.Token))
 				try
 				{
@@ -136,9 +136,9 @@ namespace net.vieapps.Services.Books
 							throw new InvalidRequestException($"The request is invalid [({requestInfo.Verb}): {requestInfo.GetURI()}]");
 					}
 					stopwatch.Stop();
-					await this.WriteLogsAsync(requestInfo, $"Success response - Execution times: {stopwatch.GetElapsedTimes()}").ConfigureAwait(false);
+					this.WriteServiceLog(requestInfo, $"Success response - Execution times: {stopwatch.GetElapsedTimes()}");
 					if (this.IsDebugResultsEnabled)
-						await this.WriteLogsAsync(requestInfo, $"- Request: {requestInfo.ToString(this.JsonFormat)}" + "\r\n" + $"- Response: {json?.ToString(this.JsonFormat)}").ConfigureAwait(false);
+						this.WriteServiceLog(requestInfo, $"- Request: {requestInfo.ToString(this.JsonFormat)}" + "\r\n" + $"- Response: {json?.ToString(this.JsonFormat)}");
 					return json;
 				}
 				catch (Exception ex)
@@ -561,7 +561,7 @@ namespace net.vieapps.Services.Books
 
 #if DEBUG || UPDATELOGS
 			body.Remove("Cover");
-			await this.WriteLogsAsync(requestInfo.CorrelationID, new List<string>
+			this.WriteServiceLog(requestInfo.CorrelationID, new List<string>
 			{
 				$"Update a book [{book.Name}]",
 				$"Request =>\r\n{body.ToJObject().ToString(Formatting.Indented)}",
@@ -622,7 +622,7 @@ namespace net.vieapps.Services.Books
 
 		#region Crawl a book
 		void CrawlBook(RequestInfo requestInfo)
-			=> this.CrawlBookAsync(requestInfo).Execute(ex => this.WriteLogsAsync(requestInfo.CorrelationID, $"Error occurred while crawling => {ex.Message}", ex));
+			=> this.CrawlBookAsync(requestInfo).Execute(ex => this.WriteServiceLog(requestInfo.CorrelationID, $"Error occurred while crawling => {ex.Message}", ex));
 
 		async Task CrawlBookAsync(RequestInfo requestInfo)
 		{
@@ -643,7 +643,7 @@ namespace net.vieapps.Services.Books
 
 			if (parser == null)
 			{
-				await this.WriteLogsAsync(correlationID, $"No parser is matched for re-crawling a book [{sourceUrl}]").ConfigureAwait(false);
+				this.WriteServiceLog(correlationID, $"No parser is matched for re-crawling a book [{sourceUrl}]");
 				return;
 			}
 
@@ -655,20 +655,20 @@ namespace net.vieapps.Services.Books
 				var crawler = new Crawler
 				{
 					CorrelationID = correlationID,
-					UpdateLogs = (log, ex, updateCentralizedLogs) => this.WriteLogs(correlationID, log, ex)
+					UpdateLogs = (log, ex, updateCentralizedLogs) => this.WriteServiceLog(correlationID, log, ex)
 				};
 
 				await crawler.CrawlAsync(
 					parser,
 					Utility.DirectoryOfTempFiles,
-					async (book, token) => await this.OnBookUpdatedAsync(book, token).ConfigureAwait(false),
+					this.OnBookUpdatedAsync,
 					parser is Parsers.Books.ISach
 						? UtilityService.GetAppSetting("Books:Crawler-ISachParalell", "false").CastAs<bool>()
 						: UtilityService.GetAppSetting("Books:Crawler-VnThuQuanParalell", "true").CastAs<bool>(),
 					this.CancellationTokenSource.Token
 				).ConfigureAwait(false);
 
-				await this.WriteLogsAsync(crawler.CorrelationID,
+				this.WriteServiceLog(crawler.CorrelationID,
 					$"The crawler is completed [{parser.Title}]" + "\r\n" +
 					"--------------------------------------------------------------" + "\r\n" +
 					string.Join("\r\n", crawler.Logs) + "\r\n"
@@ -677,7 +677,7 @@ namespace net.vieapps.Services.Books
 			}
 			catch (Exception ex)
 			{
-				await this.WriteLogsAsync(correlationID, $"Error occurred while crawling a book [{parser.Title} - {parser.SourceUrl}]", ex).ConfigureAwait(false);
+				this.WriteServiceLog(correlationID, $"Error occurred while crawling a book [{parser.Title} - {parser.SourceUrl}]", ex);
 			}
 		}
 
@@ -745,7 +745,7 @@ namespace net.vieapps.Services.Books
 					var crawler = new Crawler
 					{
 						CorrelationID = correlationID,
-						UpdateLogs = (log, ex, updateCentralizedLogs) => this.WriteLogs(correlationID, log, ex)
+						UpdateLogs = (log, ex, updateCentralizedLogs) => this.WriteServiceLog(correlationID, log, ex)
 					};
 
 					await crawler.CrawlAsync(
@@ -759,7 +759,7 @@ namespace net.vieapps.Services.Books
 						fullRecrawl ? false : true
 					).ConfigureAwait(false);
 
-					await this.WriteLogsAsync(crawler.CorrelationID,
+					this.WriteServiceLog(crawler.CorrelationID,
 						$"The crawler is completed to re-crawl the book [{parser.Title}]" + "\r\n" +
 						"--------------------------------------------------------------" + "\r\n" +
 						string.Join("\r\n", crawler.Logs) + "\r\n"
@@ -768,10 +768,10 @@ namespace net.vieapps.Services.Books
 				}
 				catch (Exception ex)
 				{
-					await this.WriteLogsAsync(correlationID, $"Error occurred while re-crawling a book [{parser.Title} - {parser.SourceUrl}]", ex).ConfigureAwait(false);
+					this.WriteServiceLog(correlationID, $"Error occurred while re-crawling a book [{parser.Title} - {parser.SourceUrl}]", ex);
 				}
 			else
-				await this.WriteLogsAsync(correlationID, $"No parser is matched for re-crawling a book [{sourceUrl}]").ConfigureAwait(false);
+				this.WriteServiceLog(correlationID, $"No parser is matched for re-crawling a book [{sourceUrl}]");
 
 			// cleanup
 			if (File.Exists(filepath))
@@ -834,7 +834,7 @@ namespace net.vieapps.Services.Books
 			}
 			catch (Exception ex)
 			{
-				await this.WriteLogsAsync(UtilityService.NewUUID, "Error occurred while sending an update message of statistics", ex).ConfigureAwait(false);
+				this.WriteServiceLog(UtilityService.NewUUID, "Error occurred while sending an update message of statistics", ex);
 			}
 		}
 		#endregion
@@ -892,13 +892,13 @@ namespace net.vieapps.Services.Books
 			Utility.Authors.Clear();
 			var totalRecords = await Book.CountAsync(null, "", this.CancellationTokenSource.Token).ConfigureAwait(false);
 			var totalPages = (totalRecords, 50).GetTotalPages();
-			await this.WriteLogsAsync(correlationID, $"Total of {totalRecords} books need to process");
+			this.WriteServiceLog(correlationID, $"Total of {totalRecords} books need to process");
 
 			var pageNumber = 0;
 			while (pageNumber < totalPages)
 			{
 				pageNumber++;
-				await this.WriteLogsAsync(correlationID, $"Process page {pageNumber} / {totalPages}");
+				this.WriteServiceLog(correlationID, $"Process page {pageNumber} / {totalPages}");
 
 				(await Book.FindAsync(null, Sorts<Book>.Ascending("LastUpdated"), 50, pageNumber, null, this.CancellationTokenSource.Token).ConfigureAwait(false))
 					.Where(book => !string.IsNullOrWhiteSpace(book.Author))
@@ -941,7 +941,7 @@ namespace net.vieapps.Services.Books
 			await this.SendStatisticsAsync("*", this.CancellationTokenSource.Token).ConfigureAwait(false);
 
 			stopwatch.Stop();
-			await this.WriteLogsAsync(UtilityService.NewUUID, $"Re-compute statistics is completed - Execution times: {stopwatch.GetElapsedTimes()}").ConfigureAwait(false);
+			this.WriteServiceLog(UtilityService.NewUUID, $"Re-compute statistics is completed - Execution times: {stopwatch.GetElapsedTimes()}");
 		}
 		#endregion
 
@@ -1121,7 +1121,7 @@ namespace net.vieapps.Services.Books
 			if (await Utility.Cache.ExistsAsync(flag, this.CancellationTokenSource.Token).ConfigureAwait(false))
 			{
 				if (this.IsDebugLogEnabled)
-					await this.WriteLogsAsync(correlationID, $"Other instance is currently generating e-book files, please wait for completed... [{flag}]", null, this.ServiceName, "Generators").ConfigureAwait(false);
+					this.WriteServiceLog(correlationID, $"Other instance is currently generating e-book files, please wait for completed... [{flag}]", null, this.ServiceName, "Generators");
 				return;
 			}
 
@@ -1129,11 +1129,9 @@ namespace net.vieapps.Services.Books
 			if (!File.Exists(filePath + ".epub") || !File.Exists(filePath + ".mobi"))
 			{
 				// update flag
-				await Task.WhenAll
-				(
-					Utility.Cache.SetAsync(flag, book.ID, 7, this.CancellationTokenSource.Token),
-					this.IsDebugLogEnabled ? this.WriteLogsAsync(correlationID, $"Start to generate e-book files [{book.Name} => {flag}]", null, this.ServiceName, "Generators") : Task.CompletedTask
-				).ConfigureAwait(false);
+				await Utility.Cache.SetAsync(flag, book.ID, 7, this.CancellationTokenSource.Token).ConfigureAwait(false);
+				if (this.IsDebugLogEnabled)
+					this.WriteServiceLog(correlationID, $"Start to generate e-book files [{book.Name} => {flag}]", null, this.ServiceName, "Generators");
 
 				// prepare
 				var status = new Dictionary<string, bool>
@@ -1151,7 +1149,7 @@ namespace net.vieapps.Services.Books
 						ex =>
 						{
 							status["epub"] = true;
-							this.WriteLogs(correlationID, "Error occurred while generating EPUB file", ex, this.ServiceName, "Generators");
+							this.WriteServiceLog(correlationID, "Error occurred while generating EPUB file", ex, this.ServiceName, "Generators");
 						}
 					), this.CancellationToken));
 
@@ -1163,7 +1161,7 @@ namespace net.vieapps.Services.Books
 						ex =>
 						{
 							status["mobi"] = true;
-							this.WriteLogs(correlationID, "Error occurred while generating MOBI file", ex, this.ServiceName, "Generators");
+							this.WriteServiceLog(correlationID, "Error occurred while generating MOBI file", ex, this.ServiceName, "Generators");
 						}
 					), this.CancellationToken));
 
@@ -1172,10 +1170,9 @@ namespace net.vieapps.Services.Books
 					await Task.Delay(UtilityService.GetRandomNumber(234, 567), this.CancellationTokenSource.Token).ConfigureAwait(false);
 
 				// update innformation
-				await Task.WhenAll(
-					Utility.Cache.RemoveAsync(flag, this.CancellationTokenSource.Token),
-					this.IsDebugLogEnabled ? this.WriteLogsAsync(correlationID, $"E-book files are generated [{book.Name} => {flag}]", null, this.ServiceName, "Generators") : Task.CompletedTask
-				).ConfigureAwait(false);
+				await Utility.Cache.RemoveAsync(flag, this.CancellationTokenSource.Token).ConfigureAwait(false);
+				if (this.IsDebugLogEnabled)
+					this.WriteServiceLog(correlationID, $"E-book files are generated [{book.Name} => {flag}]", null, this.ServiceName, "Generators");
 			}
 
 			// send the update message
@@ -1214,7 +1211,7 @@ namespace net.vieapps.Services.Books
 			{
 				var stopwatch = Stopwatch.StartNew();
 				if (this.IsDebugLogEnabled)
-					this.WriteLogs(correlationID, $"Start to generate EPUB file [{book.Name}]", null, this.ServiceName, "Generators");
+					this.WriteServiceLog(correlationID, $"Start to generate EPUB file [{book.Name}]", null, this.ServiceName, "Generators");
 
 				// meta data
 				var epub = new Components.Utility.Epub.Document();
@@ -1372,7 +1369,7 @@ namespace net.vieapps.Services.Books
 
 				stopwatch.Stop();
 				if (this.IsDebugLogEnabled)
-					this.WriteLogs(correlationID, $"Generate EPUB file is completed [{book.Name}] - Execution times: {stopwatch.GetElapsedTimes()}", null, this.ServiceName, "Generators");
+					this.WriteServiceLog(correlationID, $"Generate EPUB file is completed [{book.Name}] - Execution times: {stopwatch.GetElapsedTimes()}", null, this.ServiceName, "Generators");
 
 				// callback
 				onCompleted?.Invoke(filePath);
@@ -1394,7 +1391,7 @@ namespace net.vieapps.Services.Books
 			{
 				var stopwatch = Stopwatch.StartNew();
 				if (this.IsDebugLogEnabled)
-					this.WriteLogs(correlationID, $"Start to generate MOBI file [{book.Name}]", null, this.ServiceName, "Generators");
+					this.WriteServiceLog(correlationID, $"Start to generate MOBI file [{book.Name}]", null, this.ServiceName, "Generators");
 
 				// prepare HTML
 				var stylesheet = !string.IsNullOrWhiteSpace(book.Stylesheet)
@@ -1580,7 +1577,7 @@ namespace net.vieapps.Services.Books
 
 						stopwatch.Stop();
 						if (this.IsDebugLogEnabled)
-							this.WriteLogs(correlationID, $"Generate MOBI file is completed [{book.Name}] - Execution times: {stopwatch.GetElapsedTimes()}\r\n{output}", null, this.ServiceName, "Generators");
+							this.WriteServiceLog(correlationID, $"Generate MOBI file is completed [{book.Name}] - Execution times: {stopwatch.GetElapsedTimes()}\r\n{output}", null, this.ServiceName, "Generators");
 
 						// callback
 						onCompleted?.Invoke(filePath + UtilityService.GetNormalizedFilename(book.Name) + ".mobi");
@@ -1659,7 +1656,7 @@ namespace net.vieapps.Services.Books
 					await sessions.Where(session => session.Item4).ForEachAsync((session, token) => this.SendUpdateMessageAsync(new UpdateMessage
 					{
 						Type = $"{this.ServiceName}#Bookmarks#Update",
-						DeviceID = session.Item2,
+						DeviceID = session.DeviceID,
 						Data = data
 					}, token), cancellationToken).ConfigureAwait(false);
 
@@ -1743,7 +1740,7 @@ namespace net.vieapps.Services.Books
 			this.IsCrawlerRunning = false;
 			this.Crawler = new Crawler
 			{
-				UpdateLogs = (log, ex, updateCentralizedLogs) => this.WriteLogs(this.Crawler.CorrelationID, log, ex)
+				UpdateLogs = (log, ex, updateCentralizedLogs) => this.WriteServiceLog(this.Crawler.CorrelationID, log, ex)
 			};
 
 			var runAtStartup = UtilityService.GetAppSetting("Books:Crawler-RunAtStartup");
@@ -1756,13 +1753,13 @@ namespace net.vieapps.Services.Books
 					return;
 
 				this.Crawler.CorrelationID = UtilityService.NewUUID;
-				this.WriteLogs(this.Crawler.CorrelationID, "Start the crawler");
+				this.WriteServiceLog(this.Crawler.CorrelationID, "Start the crawler");
 				this.IsCrawlerRunning = true;
 				this.Crawler.Start(
 					async (book, token) => await Task.WhenAll(this.OnBookUpdatedAsync(book, token), this.UpdateStatiscticsAsync(book, false, token)).ConfigureAwait(false),
 					(times) =>
 					{
-						this.WriteLogs(this.Crawler.CorrelationID,
+						this.WriteServiceLog(this.Crawler.CorrelationID,
 							$"The crawler is completed - Execution times: {times.GetElapsedTimes()}" + "\r\n" +
 							"--------------------------------------------------------------" + "\r\n" +
 							string.Join("\r\n", this.Crawler.Logs) + "\r\n"
@@ -1773,7 +1770,7 @@ namespace net.vieapps.Services.Books
 					},
 					(ex) =>
 					{
-						this.WriteLogs(this.Crawler.CorrelationID,
+						this.WriteServiceLog(this.Crawler.CorrelationID,
 							(ex is OperationCanceledException ? "......... Cancelled" : "Error occurred while crawling") + "\r\n" +
 							"--------------------------------------------------------------" + "\r\n" +
 							string.Join("\r\n", this.Crawler.Logs) + "\r\n"
@@ -1807,12 +1804,12 @@ namespace net.vieapps.Services.Books
 					var correlationID = UtilityService.NewUUID;
 					try
 					{
-						await this.WriteLogsAsync(correlationID, "Start to re-compute statistics").ConfigureAwait(false);
+						this.WriteServiceLog(correlationID, "Start to re-compute statistics");
 						await this.RecomputeStatistics(correlationID).ConfigureAwait(false);
 					}
 					catch (Exception ex)
 					{
-						await this.WriteLogsAsync(correlationID, "Error occurred while re-computing statistics", ex).ConfigureAwait(false);
+						this.WriteServiceLog(correlationID, "Error occurred while re-computing statistics", ex);
 					}
 				}).ConfigureAwait(false);
 		}
@@ -1911,7 +1908,7 @@ namespace net.vieapps.Services.Books
 			}
 			catch (Exception ex)
 			{
-				await this.WriteLogsAsync(UtilityService.NewUUID, $"Error occurred while clearing related cached of a book [{book.Title}]", ex).ConfigureAwait(false);
+				this.WriteServiceLog(UtilityService.NewUUID, $"Error occurred while clearing related cached of a book [{book.Title}]", ex);
 			}
 		}
 
@@ -1979,7 +1976,7 @@ namespace net.vieapps.Services.Books
 		public override async Task<JToken> SyncAsync(RequestInfo requestInfo, CancellationToken cancellationToken = default)
 		{
 			var stopwatch = Stopwatch.StartNew();
-			this.WriteLogs(requestInfo, $"Start sync ({requestInfo.Verb} {requestInfo.GetURI()})");
+			this.WriteServiceLog(requestInfo, $"Start sync ({requestInfo.Verb} {requestInfo.GetURI()})");
 			using (var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this.CancellationTokenSource.Token))
 				try
 				{
@@ -2002,11 +1999,11 @@ namespace net.vieapps.Services.Books
 					}
 
 					stopwatch.Stop();
-					this.WriteLogs(requestInfo, $"Sync success - Execution times: {stopwatch.GetElapsedTimes()}");
+					this.WriteServiceLog(requestInfo, $"Sync success - Execution times: {stopwatch.GetElapsedTimes()}");
 					if (this.IsDebugResultsEnabled)
-						this.WriteLogs(requestInfo,
+						this.WriteServiceLog(requestInfo,
 							$"- Request: {requestInfo.ToString(this.JsonFormat)}" + "\r\n" +
-							$"- Response: {json?.ToString(this.JsonFormat)}"
+							$"- Response: {json?.AsString(this.JsonFormat)}"
 						);
 					return json;
 				}
